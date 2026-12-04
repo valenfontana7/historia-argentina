@@ -4,7 +4,7 @@ import { EstadoMecenas } from "@prisma/client";
 import { GraciasPostPago } from "@/components/membresia/GraciasPostPago";
 import { establecerSesion } from "@/lib/auth";
 import { prisma } from "@/lib/db";
-import { sincronizarMecenasPorEmail } from "@/lib/mp";
+import { confirmarCheckoutMensual, sincronizarMecenasPorEmail } from "@/lib/mp";
 
 export const metadata: Metadata = {
   title: "Gracias, mecenas",
@@ -14,7 +14,7 @@ export const metadata: Metadata = {
 export const dynamic = "force-dynamic";
 
 type Props = {
-  searchParams: Promise<{ email?: string }>;
+  searchParams: Promise<{ email?: string; checkout?: string | string[] }>;
 };
 
 /**
@@ -48,9 +48,15 @@ async function intentarActivacionServidor(email: string): Promise<boolean> {
 
 export default async function MembresiaGraciasPage({ searchParams }: Props) {
   const params = await searchParams;
-  const email = params.email?.toLowerCase().trim() ?? "";
+  const email = params.checkout ? "" : params.email?.toLowerCase().trim() ?? "";
 
-  if (email) {
+  if (typeof params.checkout === "string" && /^[0-9a-f-]{36}$/.test(params.checkout)) {
+    try {
+      await confirmarCheckoutMensual(params.checkout);
+    } catch (error) {
+      console.error("[membresia/gracias] confirmación mensual:", error);
+    }
+  } else if (email) {
     const listo = await intentarActivacionServidor(email);
     if (listo) redirect("/mecenas");
   }

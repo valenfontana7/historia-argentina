@@ -85,9 +85,11 @@ Implementación: [`src/lib/mp.ts`](../src/lib/mp.ts)
 
 - API: **`PreApproval.create`**
 - Cobro automático mensual tras autorización
-- Webhook: topic **`subscription_preapproval`**, **`preapproval`** o **`subscription`**
+- Webhooks: **`subscription_preapproval`** para la suscripción y **`subscription_authorized_payment`** para el cobro recurrente.
 - `external_reference`: `mensual:email@ejemplo.com`
 - Retorno: `back_url` → `/membresia/gracias`
+- Si Mercado Pago requiere el enlace de un plan, Argent guarda el plan y el correo del checkout antes de redirigir. Al recibir el webhook o al volver del pago, consulta la suscripción en Mercado Pago y verifica que pertenezca a ese plan y al mismo correo.
+- Si falla el envío de la confirmación, la membresía queda activa y se vuelve a intentar el mail al reprocesar el evento.
 
 ### Configuración en el panel de MercadoPago
 
@@ -100,7 +102,7 @@ Implementación: [`src/lib/mp.ts`](../src/lib/mp.ts)
    (Cuando el dominio esté vivo, usar `https://museoargent.com.ar/api/mp/webhook`.)
 4. Eventos relevantes:
    - Pagos (`payment`) — plan fundador
-   - Suscripciones / preapproval — plan mensual
+   - Planes y suscripciones (`subscription_preapproval` y `subscription_authorized_payment`) — plan mensual
 5. Copiar la clave secreta generada para Webhooks a `MP_WEBHOOK_SECRET` en Vercel. Los pagos firmados se rechazan si la firma no coincide; las suscripciones sin firma se verifican consultando el recurso con el Access Token.
 
 ### Credenciales de prueba

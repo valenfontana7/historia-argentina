@@ -128,6 +128,7 @@ export async function enviarConfirmacionMecenas(
   email: string,
   plan: string,
   token: string,
+  claveConfirmacion?: string,
 ) {
   const url = `${baseUrl()}/api/auth/verificar?token=${encodeURIComponent(token)}`;
   const html = renderEmailPlantilla({
@@ -153,21 +154,25 @@ export async function enviarConfirmacionMecenas(
     return { ok: true as const, modo: "dev" as const };
   }
 
-  const { error } = await resend.emails.send(
+  const { data, error } = await resend.emails.send(
     {
       from: remitente(),
       to: [email],
       subject: "Confirmación de suscripción: Argent",
       html,
     },
-    { idempotencyKey: idempotencyDesdeToken("confirmacion", email, token) },
+    { idempotencyKey: claveConfirmacion ?? idempotencyDesdeToken("confirmacion", email, token) },
   );
 
   if (error) {
+    if (claveConfirmacion && error.name === "invalid_idempotent_request") {
+      // Resend ya registró esta confirmación con un enlace anterior.
+      return { ok: true as const, id: undefined, modo: "resend" as const };
+    }
     console.error("[email] confirmación mecenas falló:", error.message);
     return { ok: false as const, error: error.message };
   }
-  return { ok: true as const, modo: "resend" as const };
+  return { ok: true as const, id: data?.id, modo: "resend" as const };
 }
 
 export async function enviarBienvenidaMecenas(email: string, plan: string) {

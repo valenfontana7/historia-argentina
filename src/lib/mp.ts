@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import {
   MercadoPagoConfig,
   Preference,
@@ -5,7 +6,7 @@ import {
   PreApprovalPlan,
   Payment,
 } from "mercadopago";
-import { EstadoMecenas, PlanMecenas, Prisma } from "@prisma/client";
+import { EstadoMecenas, PlanMecenas, type Mecenas } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { diasDePlan, planes, type PlanId } from "@/lib/membresia.config";
 import {
@@ -87,7 +88,7 @@ export async function crearCheckout(planId: PlanId, email: string) {
 
   const precio = await precioCheckout(planId, emailNorm);
 
-  await prisma.mecenas.upsert({
+  const mecenas = await prisma.mecenas.upsert({
     where: { email: emailNorm },
     create: {
       email: emailNorm,
@@ -99,6 +100,7 @@ export async function crearCheckout(planId: PlanId, email: string) {
       plan: planId === "fundador" ? PlanMecenas.fundador : PlanMecenas.mensual,
       esFundador: planId === "fundador",
     },
+    select: { id: true },
   });
 
   if (planId === "mensual") {
@@ -108,6 +110,7 @@ export async function crearCheckout(planId: PlanId, email: string) {
       moneda: plan.moneda,
       emailNorm,
       reference,
+      mecenasId: mecenas.id,
     });
     if (suscripcion) return suscripcion;
 
@@ -131,14 +134,15 @@ async function crearCheckoutMensual(opts: {
   moneda: "ARS";
   emailNorm: string;
   reference: string;
+  mecenasId: string;
 }): Promise<{ initPoint: string; id?: string } | null> {
   const backUrl = `${baseUrl()}/membresia/gracias`;
   const planIdEnv = process.env.MP_PREAPPROVAL_PLAN_ID?.trim();
 
-  const persistirSuscripcion = async (id: string | undefined, initPoint: string) => {
+  const persistirSuscripcion = async (id: string, initPoint: string) => {
     await prisma.mecenas.update({
       where: { email: opts.emailNorm },
-      data: { mpSubscriptionId: id ? String(id) : undefined },
+      data: { mpSubscriptionId: id },
     });
     return { initPoint, id };
   };
@@ -157,7 +161,7 @@ async function crearCheckoutMensual(opts: {
           external_reference: opts.reference,
         },
       });
-      if (!result.init_point) throw new Error("MercadoPago no devolvió init_point.");
+      if (!result.id || !result.init_point) throw new Error("MercadoPago no devolvió el ID y el enlace de suscripción.");
       registrarEvento("info", "checkout_mensual_preapproval", { id: result.id, via: "plan_env" });
       return persistirSuscripcion(result.id, result.init_point);
     } catch (error) {
@@ -186,7 +190,7 @@ async function crearCheckoutMensual(opts: {
         external_reference: opts.reference,
       },
     });
-    if (!result.init_point) throw new Error("MercadoPago no devolvió init_point.");
+    if (!result.id || !result.init_point) throw new Error("MercadoPago no devolvió el ID y el enlace de suscripción.");
     registrarEvento("info", "checkout_mensual_preapproval", { id: result.id, via: "sin_plan" });
     return persistirSuscripcion(result.id, result.init_point);
   } catch (error) {
@@ -196,10 +200,12 @@ async function crearCheckoutMensual(opts: {
     });
   }
 
-  // 3) Crear plan al vuelo y usar su init_point.
+  // 3) El enlace del plan crea la suscripción recién cuando el pagador la autoriza.
+  const checkoutId = randomUUID();
+  let plan;
   try {
     const planApi = new PreApprovalPlan(clienteMp());
-    const plan = await planApi.create({
+    plan = await planApi.create({
       body: {
         reason: opts.reason,
         auto_recurring: {
@@ -208,19 +214,21 @@ async function crearCheckoutMensual(opts: {
           transaction_amount: opts.precio,
           currency_id: opts.moneda,
         },
-        back_url: backUrl,
+        back_url: `${backUrl}?checkout=${checkoutId}`,
       },
     });
-    if (!plan.init_point) throw new Error("MercadoPago no devolvió init_point del plan.");
-    registrarEvento("info", "checkout_mensual_preapproval_plan", { id: plan.id });
-    return { initPoint: plan.init_point, id: plan.id };
+    if (!plan.id || !plan.init_point) throw new Error("MercadoPago no devolvió el ID y el enlace del plan.");
   } catch (error) {
     registrarError("checkout_mensual_preapproval_plan_fallo", error, {
       detalle: errorDesdeMp(error, "preapproval_plan.create").message,
     });
+    return null;
   }
-
-  return null;
+  await prisma.checkoutMensualMercadoPago.create({
+    data: { id: checkoutId, mpPlanId: plan.id, mecenasId: opts.mecenasId },
+  });
+  registrarEvento("info", "checkout_mensual_preapproval_plan", { id: plan.id });
+  return { initPoint: plan.init_point, id: plan.id };
 }
 
 async function crearCheckoutPreference(opts: {
@@ -281,14 +289,18 @@ function parseReference(ref?: string | null): { plan: PlanId; email: string } | 
   return { plan, email: email.toLowerCase() };
 }
 
-function normalizarTipoWebhook(tipo: string): string | null {
+function normalizarTipoWebhook(tipo: string) {
   const t = tipo.toLowerCase();
   if (t === "payment" || t.startsWith("payment.")) return "payment";
+  if (t === "subscription_authorized_payment" || t.startsWith("subscription_authorized_payment.")) {
+    return "authorized_payment";
+  }
   if (
     t === "preapproval" ||
     t === "subscription" ||
     t === "subscription_preapproval" ||
-    t.includes("preapproval") ||
+    t.startsWith("subscription_preapproval.") ||
+    t.startsWith("preapproval.") ||
     t.startsWith("subscription.")
   ) {
     return "preapproval";
@@ -302,15 +314,28 @@ function mecenasVigente(estado: EstadoMecenas, periodEnd: Date | null): boolean 
   return periodEnd.getTime() > Date.now();
 }
 
-async function enviarEmailsPostPago(email: string, planNombre: string) {
+function suscripcionAutorizada(status?: string) {
+  return status === "authorized" || status === "active";
+}
+
+async function enviarEmailsPostPago(
+  email: string,
+  planNombre: string,
+  confirmacionPendiente?: { emitidoEn: number; clave: string },
+) {
   try {
-    const token = await crearMagicToken(email);
-    const confirmacion = await enviarConfirmacionMecenas(email, planNombre, token);
+    if (process.env.NODE_ENV === "production" && !process.env.RESEND_API_KEY) {
+      throw new Error("Falta RESEND_API_KEY.");
+    }
+    const token = await crearMagicToken(email, confirmacionPendiente?.emitidoEn);
+    const confirmacion = await enviarConfirmacionMecenas(email, planNombre, token, confirmacionPendiente?.clave);
     if (!confirmacion.ok) {
       console.error("[mp] confirmación post-pago falló:", confirmacion.error);
       return { ok: false as const, error: confirmacion.error };
     }
-    console.log("[mp] confirmación post-pago enviada a", email);
+    if (confirmacion.modo === "resend") {
+      registrarEvento("info", "mp_confirmacion_email_aceptada", { envioId: confirmacion.id });
+    }
     return { ok: true as const };
   } catch (error) {
     console.error("[mp] no se pudo enviar confirmación post-pago:", error);
@@ -318,52 +343,67 @@ async function enviarEmailsPostPago(email: string, planNombre: string) {
   }
 }
 
+async function enviarConfirmacionPendiente(
+  mecenas: Pick<Mecenas, "id" | "email" | "plan" | "confirmacionPagoPendienteEn">,
+) {
+  const pendienteDesde = mecenas.confirmacionPagoPendienteEn;
+  if (!pendienteDesde) return null;
+
+  // La clave de Resend identifica esta activación aunque un reintento tardío
+  // necesite un enlace fresco. Los intentos cercanos también comparten el token.
+  const inicio = Math.floor(pendienteDesde.getTime() / 1_000);
+  const ventana = 10 * 60;
+  const segundos = Math.max(0, Math.floor(Date.now() / 1_000) - inicio);
+  const emitidoEn = inicio + Math.floor(segundos / ventana) * ventana;
+  const envio = await enviarEmailsPostPago(mecenas.email, planes[mecenas.plan].nombre, {
+    emitidoEn,
+    clave: `confirmacion-pago/${mecenas.id}/${pendienteDesde.getTime()}`,
+  });
+  if (envio.ok) {
+    await prisma.mecenas.updateMany({
+      where: { id: mecenas.id, confirmacionPagoPendienteEn: pendienteDesde },
+      data: { confirmacionPagoPendienteEn: null },
+    });
+  }
+  return envio;
+}
+
 async function activarMecenas(opts: {
   email: string;
   plan: PlanId;
   paymentId?: string;
   subscriptionId?: string;
-  enviarEmail?: boolean;
 }) {
   const email = opts.email.toLowerCase().trim();
-  const existente = await prisma.mecenas.findUnique({ where: { email } });
-  const yaVigente =
-    existente &&
-    mecenasVigente(existente.estado, existente.periodEnd);
+  const mecenas = await prisma.$transaction(async (tx) => {
+    // El upsert con actualización toma el bloqueo de esta fila hasta guardar la activación.
+    const existente = await tx.mecenas.upsert({
+      where: { email },
+      create: { email, plan: opts.plan },
+      update: { email },
+    });
+    const yaVigente = mecenasVigente(existente.estado, existente.periodEnd);
+    const ahora = new Date();
+    const periodEnd = new Date(ahora);
+    periodEnd.setDate(ahora.getDate() + diasDePlan(opts.plan));
+    const mismoRecurso =
+      (!opts.subscriptionId || opts.subscriptionId === existente.mpSubscriptionId) &&
+      (!opts.paymentId || opts.paymentId === existente.mpPaymentId);
 
-  const periodEnd = new Date();
-  periodEnd.setDate(periodEnd.getDate() + diasDePlan(opts.plan));
-
-  const mecenas = await prisma.mecenas.upsert({
-    where: { email },
-    create: {
-      email,
-      plan: opts.plan === "fundador" ? PlanMecenas.fundador : PlanMecenas.mensual,
-      estado: EstadoMecenas.activo,
-      esFundador: opts.plan === "fundador",
-      mpPaymentId: opts.paymentId,
-      mpSubscriptionId: opts.subscriptionId,
-      periodEnd,
-    },
-    update: {
-      plan: opts.plan === "fundador" ? PlanMecenas.fundador : PlanMecenas.mensual,
-      estado: EstadoMecenas.activo,
-      esFundador: opts.plan === "fundador" ? true : undefined,
-      mpPaymentId: opts.paymentId ?? undefined,
-      mpSubscriptionId: opts.subscriptionId ?? undefined,
-      periodEnd,
-    },
+    return tx.mecenas.update({
+      where: { id: existente.id },
+      data: {
+        plan: opts.plan,
+        estado: EstadoMecenas.activo,
+        esFundador: opts.plan === "fundador" ? true : undefined,
+        mpPaymentId: opts.paymentId,
+        mpSubscriptionId: opts.subscriptionId,
+        periodEnd: yaVigente && mismoRecurso ? undefined : periodEnd,
+        confirmacionPagoPendienteEn: yaVigente ? undefined : ahora,
+      },
+    });
   });
-
-  const debeEnviarEmail = opts.enviarEmail !== false && !yaVigente;
-  if (debeEnviarEmail) {
-    const planNombre = planes[opts.plan].nombre;
-    await enviarEmailsPostPago(email, planNombre);
-  } else if (yaVigente) {
-    console.log("[mp] mecenas ya vigente, email omitido:", email);
-  }
-
-  return mecenas;
+  return enviarConfirmacionPendiente(mecenas);
 }
 
 async function buscarPagoAprobado(reference: string): Promise<string | null> {
@@ -409,10 +449,17 @@ export async function sincronizarMecenasPorEmail(
   }
 
   const plan: PlanId = mecenas.plan === PlanMecenas.fundador ? "fundador" : "mensual";
+  const resultadoActivacion = (envio: Awaited<ReturnType<typeof activarMecenas>>) => ({
+    ok: true as const,
+    estado: "activado" as const,
+    emailEnviado: envio?.ok === true,
+    errorEmail: envio?.ok === false ? envio.error : undefined,
+  });
 
   if (mecenasVigente(mecenas.estado, mecenas.periodEnd)) {
-    if (opts?.reenviarEmail) {
-      const envio = await enviarEmailsPostPago(emailNorm, planes[plan].nombre);
+    const pendiente = await enviarConfirmacionPendiente(mecenas);
+    const envio = pendiente ?? (opts?.reenviarEmail ? await enviarEmailsPostPago(emailNorm, planes[plan].nombre) : null);
+    if (envio) {
       return {
         ok: true as const,
         estado: "activo" as const,
@@ -426,25 +473,25 @@ export async function sincronizarMecenasPorEmail(
   if (mecenas.mpSubscriptionId) {
     const preapproval = new PreApproval(clienteMp());
     const sub = await preapproval.get({ id: mecenas.mpSubscriptionId });
-    if (sub.status === "authorized" || sub.status === "active") {
-      await activarMecenas({
+    if (suscripcionAutorizada(sub.status)) {
+      const envio = await activarMecenas({
         email: emailNorm,
         plan,
         subscriptionId: mecenas.mpSubscriptionId,
       });
-      return { ok: true as const, estado: "activado" as const, emailEnviado: true as const };
+      return resultadoActivacion(envio);
     }
 
     // Suscripción: a veces el primer cobro aparece como payment antes que preapproval authorized
     const paymentId = await buscarPagoAprobado(`${plan}:${emailNorm}`);
     if (paymentId) {
-      await activarMecenas({
+      const envio = await activarMecenas({
         email: emailNorm,
         plan,
         paymentId,
         subscriptionId: mecenas.mpSubscriptionId,
       });
-      return { ok: true as const, estado: "activado" as const, emailEnviado: true as const };
+      return resultadoActivacion(envio);
     }
 
     return { ok: true as const, estado: "pendiente" as const, emailEnviado: false as const };
@@ -453,12 +500,12 @@ export async function sincronizarMecenasPorEmail(
   const reference = `${plan}:${emailNorm}`;
   const paymentId = mecenas.mpPaymentId ?? (await buscarPagoAprobado(reference));
   if (paymentId) {
-    await activarMecenas({
+    const envio = await activarMecenas({
       email: emailNorm,
       plan,
       paymentId,
     });
-    return { ok: true as const, estado: "activado" as const, emailEnviado: true as const };
+    return resultadoActivacion(envio);
   }
 
   return { ok: true as const, estado: "pendiente" as const, emailEnviado: false as const };
@@ -467,9 +514,10 @@ export async function sincronizarMecenasPorEmail(
 async function procesarPago(paymentId: string) {
   const pagoYaProcesado = await prisma.mecenas.findFirst({
     where: { mpPaymentId: String(paymentId) },
-    select: { id: true },
   });
   if (pagoYaProcesado) {
+    const envio = await enviarConfirmacionPendiente(pagoYaProcesado);
+    if (envio?.ok === false) throw new Error("Falló el envío del acceso de mecenas.");
     registrarEvento("info", "mp_pago_duplicado", { paymentId });
     return { ok: true, skipped: true as const };
   }
@@ -491,44 +539,103 @@ async function procesarPago(paymentId: string) {
     return { ok: false, error: "sin referencia" };
   }
 
-  await activarMecenas({
+  const envio = await activarMecenas({
     email: ref.email,
     plan: ref.plan,
     paymentId: String(paymentId),
   });
+  if (envio?.ok === false) throw new Error("Falló el envío del acceso de mecenas.");
   return { ok: true };
 }
 
-async function procesarPreapproval(preapprovalId: string) {
+async function buscarSuscripcionesDelCheckout(checkout: { mpPlanId: string; mecenas: { email: string } }) {
   const preapproval = new PreApproval(clienteMp());
-  const sub = await preapproval.get({ id: preapprovalId });
-  const status = sub.status;
-  const ref = parseReference(sub.external_reference);
-  const email = (sub.payer_email ?? ref?.email)?.toLowerCase();
-  const plan = ref?.plan ?? "mensual";
+  const { results } = await preapproval.search({
+    options: { preapproval_plan_id: checkout.mpPlanId, payer_email: checkout.mecenas.email },
+  });
+  return results?.filter((sub) => sub.preapproval_plan_id === checkout.mpPlanId) ?? [];
+}
 
-  if (!email) {
-    console.warn("[mp] preapproval sin email:", preapprovalId);
+/** Reconciliación al volver del enlace del plan si todavía no llegó el webhook. */
+export async function confirmarCheckoutMensual(checkoutId: string) {
+  const checkout = await prisma.checkoutMensualMercadoPago.findUnique({
+    where: { id: checkoutId },
+    include: { mecenas: { select: { email: true } } },
+  });
+  if (!checkout) return;
+  const suscripciones = await buscarSuscripcionesDelCheckout(checkout);
+  const autorizada = suscripciones.find((sub) => sub.id && suscripcionAutorizada(sub.status));
+  if (!autorizada?.id) return;
+
+  const envio = await activarMecenas({
+    email: checkout.mecenas.email,
+    plan: "mensual",
+    subscriptionId: autorizada.id,
+  });
+  if (envio?.ok === false) throw new Error("Falló el envío del acceso de mecenas.");
+}
+
+async function procesarPreapproval(preapprovalId: string, paymentId?: string) {
+  const preapproval = new PreApproval(clienteMp());
+  const sub = (await preapproval.get({ id: preapprovalId })) as
+    Awaited<ReturnType<PreApproval["get"]>> & { preapproval_plan_id?: string };
+  if (sub.status === "cancelled" || sub.status === "paused") {
+    await prisma.mecenas.updateMany({
+      where: { mpSubscriptionId: preapprovalId },
+      data: { estado: EstadoMecenas.cancelado, confirmacionPagoPendienteEn: null },
+    });
+  }
+  if (paymentId && sub.status === "pending") {
+    throw new Error("El cobro está aprobado y MercadoPago todavía informa la suscripción como pendiente.");
+  }
+  if (!suscripcionAutorizada(sub.status)) return { ok: true, skipped: true as const };
+
+  const checkout = sub.preapproval_plan_id
+    ? await prisma.checkoutMensualMercadoPago.findUnique({
+        where: { mpPlanId: sub.preapproval_plan_id },
+        include: { mecenas: { select: { email: true, mpSubscriptionId: true } } },
+      })
+    : null;
+  const ref = parseReference(sub.external_reference);
+  let email = ref?.email ?? sub.payer_email;
+  let plan: PlanId = ref?.plan ?? "mensual";
+  if (checkout) {
+    if (checkout.mecenas.mpSubscriptionId !== preapprovalId) {
+      const suscripciones = await buscarSuscripcionesDelCheckout(checkout);
+      if (!suscripciones.some((candidata) => candidata.id === preapprovalId)) {
+        registrarEvento("warn", "mp_suscripcion_sin_vinculo", { recursoId: preapprovalId });
+        return { ok: true, skipped: true as const };
+      }
+    }
+    email = checkout.mecenas.email;
+    plan = "mensual";
+  }
+  if (!email || !emailValido(email)) {
+    registrarEvento("warn", "mp_suscripcion_sin_email", { recursoId: preapprovalId });
     return { ok: false, error: "sin email" };
   }
 
-  if (status === "authorized" || status === "active") {
-    await activarMecenas({
-      email,
-      plan,
-      subscriptionId: String(preapprovalId),
-    });
-    return { ok: true };
-  }
+  const envio = await activarMecenas({ email, plan, subscriptionId: preapprovalId, paymentId });
+  if (envio?.ok === false) throw new Error("Falló el envío del acceso de mecenas.");
+  return { ok: true };
+}
 
-  if (status === "cancelled" || status === "paused") {
-    await prisma.mecenas.updateMany({
-      where: { email },
-      data: { estado: EstadoMecenas.cancelado },
-    });
+async function procesarPagoRecurrente(invoiceId: string) {
+  const respuesta = await fetch(`https://api.mercadopago.com/authorized_payments/${encodeURIComponent(invoiceId)}`, {
+    cache: "no-store",
+    headers: { Authorization: `Bearer ${accessToken()}` },
+  });
+  if (!respuesta.ok) {
+    throw new Error(`MercadoPago no devolvió la factura de suscripción (HTTP ${respuesta.status}).`);
   }
-
-  return { ok: true, skipped: true as const };
+  const factura = (await respuesta.json()) as {
+    preapproval_id?: string;
+    payment?: { id?: number | string; status?: string };
+  };
+  if (factura.payment?.status !== "approved" || !factura.preapproval_id || factura.payment.id == null) {
+    return { ok: true, skipped: true as const };
+  }
+  return procesarPreapproval(factura.preapproval_id, String(factura.payment.id));
 }
 
 /**
@@ -536,14 +643,12 @@ async function procesarPreapproval(preapprovalId: string) {
  * Acepta query (?topic=&id=) o body JSON ({ type, data: { id } }).
  */
 export async function procesarWebhook(input: {
-  topic?: string | null;
-  id?: string | null;
   type?: string | null;
   dataId?: string | null;
   requestId?: string | null;
 }) {
-  const tipoRaw = input.topic ?? input.type;
-  const id = input.id ?? input.dataId;
+  const tipoRaw = input.type;
+  const id = input.dataId;
   if (!tipoRaw || !id) return { ok: true, skipped: true as const };
 
   const tipo = normalizarTipoWebhook(tipoRaw);
@@ -552,40 +657,29 @@ export async function procesarWebhook(input: {
     return { ok: true, skipped: true as const };
   }
 
-  const procesar = () => (tipo === "payment" ? procesarPago(id) : procesarPreapproval(id));
+  const manejadores = {
+    payment: procesarPago,
+    preapproval: procesarPreapproval,
+    authorized_payment: procesarPagoRecurrente,
+  };
+  const procesar = () => manejadores[tipo](id);
   const requestId = input.requestId;
   if (!requestId) return procesar();
 
-  try {
-    await prisma.webhookMercadoPago.create({
-      data: { requestId, tipo, recursoId: id },
-    });
-  } catch (error) {
-    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
-      registrarEvento("info", "mp_webhook_duplicado", {
-        requestId,
-        tipo,
-        recursoId: id,
-      });
-      return { ok: true, skipped: true as const };
-    }
-    throw error;
+  const previo = await prisma.webhookMercadoPago.findUnique({
+    where: { requestId },
+    select: { procesadoEn: true },
+  });
+  if (previo?.procesadoEn) {
+    registrarEvento("info", "mp_webhook_duplicado", { requestId, tipo, recursoId: id });
+    return { ok: true, skipped: true as const };
   }
-
-  try {
-    const resultado = await procesar();
-    await prisma.webhookMercadoPago.update({
-      where: { requestId },
-      data: { procesadoEn: new Date() },
-    });
-    return resultado;
-  } catch (error) {
-    await prisma.webhookMercadoPago.delete({ where: { requestId } }).catch(
-      (errorBorrado) =>
-        registrarError("mp_webhook_borrado_fallido", errorBorrado, {
-          requestId,
-        }),
-    );
-    throw error;
-  }
+  const resultado = await procesar();
+  const procesadoEn = new Date();
+  await prisma.webhookMercadoPago.upsert({
+    where: { requestId },
+    create: { requestId, tipo, recursoId: id, procesadoEn },
+    update: { procesadoEn },
+  });
+  return resultado;
 }

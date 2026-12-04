@@ -9,10 +9,10 @@ async function manejar(request: Request) {
   const solicitudId = idSolicitud(request);
   const url = new URL(request.url);
   const topic = url.searchParams.get("topic") ?? url.searchParams.get("type");
-  const id = url.searchParams.get("data.id") ?? url.searchParams.get("id");
+  const idFirmado = url.searchParams.get("data.id");
 
   let type: string | null = topic;
-  let dataId: string | null = id;
+  let dataId = idFirmado ?? url.searchParams.get("id");
 
   if (request.method === "POST") {
     try {
@@ -21,29 +21,36 @@ async function manejar(request: Request) {
         action?: string;
         data?: { id?: string | number };
       };
-      type = body.type ?? body.action ?? type;
-      dataId = body.data?.id != null ? String(body.data.id) : dataId;
+      type = body.type ?? type ?? body.action ?? null;
+      if (!idFirmado && body.data?.id != null) dataId = String(body.data.id);
     } catch {
       // IPN a veces manda form-urlencoded vacío; usamos query.
     }
   }
 
   const secretoWebhook = process.env.MP_WEBHOOK_SECRET;
-  const esSuscripcion = /preapproval|subscription/.test((type ?? topic ?? "").toLowerCase());
-  const tieneFirma = Boolean(request.headers.get("x-signature"));
-  if (secretoWebhook && (!esSuscripcion || tieneFirma)) {
+  const esSuscripcion = /preapproval|subscription/.test((type ?? "").toLowerCase());
+  const firma = request.headers.get("x-signature");
+  if (secretoWebhook && (!esSuscripcion || firma)) {
     try {
       WebhookSignatureValidator.validate({
-        xSignature: request.headers.get("x-signature"),
+        xSignature: firma,
         xRequestId: request.headers.get("x-request-id"),
         dataId,
         secret: secretoWebhook,
-        toleranceSeconds: 5 * 60,
       });
     } catch (error) {
       const motivo =
         error instanceof InvalidWebhookSignatureError ? error.reason : "firma_invalida";
       registrarEvento("warn", "mp_webhook_rechazado", { solicitudId, motivo });
+      return NextResponse.json({ ok: false }, { status: 401 });
+    }
+    // El SDK 3.2 compara en milisegundos y Mercado Pago también envía ts en segundos.
+    const ts = firma?.split(",").findLast((campo) => /^\s*ts\s*=/i.test(campo))?.split("=")[1]?.trim();
+    const timestamp = Number(ts);
+    const timestampMs = ts?.length === 10 ? timestamp * 1_000 : timestamp;
+    if (!Number.isSafeInteger(timestampMs) || Math.abs(Date.now() - timestampMs) > 5 * 60_000) {
+      registrarEvento("warn", "mp_webhook_rechazado", { solicitudId, motivo: "timestamp_fuera_de_ventana" });
       return NextResponse.json({ ok: false }, { status: 401 });
     }
   } else if (!secretoWebhook) {
@@ -56,29 +63,27 @@ async function manejar(request: Request) {
 
   try {
     const resultado = await procesarWebhook({
-      topic,
-      id,
       type,
       dataId,
       requestId: request.headers.get("x-request-id"),
     });
     registrarEvento("info", "mp_webhook_procesado", {
       solicitudId,
-      tipo: type ?? topic ?? "desconocido",
-      recursoId: dataId ?? id ?? "desconocido",
+      tipo: type ?? "desconocido",
+      recursoId: dataId ?? "desconocido",
       omitido: "skipped" in resultado && Boolean(resultado.skipped),
     });
     if (!resultado.ok) {
       registrarEvento("warn", "mp_webhook_no_procesable", {
         solicitudId,
-        tipo: type ?? topic ?? "desconocido",
+        tipo: type ?? "desconocido",
       });
     }
   } catch (error) {
     registrarError("mp_webhook_error", error, {
       solicitudId,
-      tipo: type ?? topic ?? "desconocido",
-      recursoId: dataId ?? id ?? "desconocido",
+      tipo: type ?? "desconocido",
+      recursoId: dataId ?? "desconocido",
     });
     return NextResponse.json({ ok: false }, { status: 503 });
   }

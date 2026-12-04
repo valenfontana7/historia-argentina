@@ -39,16 +39,27 @@ model Mecenas {
   mpPaymentId       String?
   mpSubscriptionId  String?
   mpPreferenceId    String?
+  confirmacionPagoPendienteEn DateTime?
   periodEnd         DateTime?
   exentoFacturacion Boolean       @default(false)
   notasAdmin        String?
   createdAt         DateTime      @default(now())
   updatedAt         DateTime      @updatedAt
+  checkoutsMensuales CheckoutMensualMercadoPago[]
 
   @@index([email])
   @@index([estado])
   @@index([mpPaymentId])
   @@index([mpSubscriptionId])
+}
+
+model CheckoutMensualMercadoPago {
+  id        String  @id
+  mpPlanId  String  @unique
+  mecenasId String
+  mecenas   Mecenas @relation(fields: [mecenasId], references: [id], onDelete: Cascade)
+
+  @@index([mecenasId])
 }
 
 model MembresiaSettings {

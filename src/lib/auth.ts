@@ -5,7 +5,7 @@ import { obtenerSesionAdmin } from "@/lib/admin-auth";
 import { COOKIE_BLOQUEO_AUTO_MECENAS, COOKIE_SESION, opcionesBorrarCookie, opcionesCookieSesion } from "@/lib/auth-constants";
 import { prisma } from "@/lib/db";
 
-const MAGIC_TTL = "15m";
+const MAGIC_TTL_SEGUNDOS = 15 * 60;
 const SESSION_TTL = "30d";
 
 export type SesionMecenas = {
@@ -27,11 +27,11 @@ function puedeVerificarSinSecret(): boolean {
   return Boolean(process.env.AUTH_SECRET);
 }
 
-export async function crearMagicToken(email: string): Promise<string> {
+export async function crearMagicToken(email: string, emitidoEn = Math.floor(Date.now() / 1_000)): Promise<string> {
   return new SignJWT({ email: email.toLowerCase().trim(), tipo: "magic" })
     .setProtectedHeader({ alg: "HS256" })
-    .setIssuedAt()
-    .setExpirationTime(MAGIC_TTL)
+    .setIssuedAt(emitidoEn)
+    .setExpirationTime(emitidoEn + MAGIC_TTL_SEGUNDOS)
     .sign(secreto());
 }
 

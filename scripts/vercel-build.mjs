@@ -6,15 +6,16 @@ function run(command) {
 
 run("npx prisma generate");
 
-// `vercel pull` + `vercel build` local inyectan VERCEL_ENV desde .vercel/.env.*.
-// VERCEL_REGION solo existe en el builder remoto de Vercel (pdx1, iad1, etc.).
-const enVercelCloud = Boolean(process.env.VERCEL_REGION);
+// VERCEL_ENV también puede estar definido en un build local tras `vercel pull`.
+// El ID identifica el despliegue de Vercel que está ejecutando el build.
+const despliegueDeProduccion =
+  process.env.VERCEL_ENV === "production" && Boolean(process.env.VERCEL_DEPLOYMENT_ID);
 
-if (enVercelCloud) {
+if (despliegueDeProduccion) {
   run("npx prisma migrate deploy");
 } else {
   console.warn(
-    "[vercel-build] Build local: se omite prisma migrate deploy (usá npm run db:migrate si hace falta).",
+    "[vercel-build] Las migraciones automáticas se aplican en los despliegues de producción.",
   );
 }
 
