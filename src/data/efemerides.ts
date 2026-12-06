@@ -733,8 +733,8 @@ const efemeridesBase: Efemeride[] = [
     titulo: "Alfonsín asume y la democracia renace",
     categoria: "Política",
     historia: [
-      "Raúl Alfonsín recibe los atributos presidenciales y cierra la dictadura más sangrienta de la historia argentina. Desde el Cabildo, ante una plaza repleta, no da un discurso político: recita el preámbulo de la Constitución, «un rezo laico para todos los argentinos».",
-      "Cinco días después firmará el decreto que crea la CONADEP y ordena juzgar a las juntas militares. El 10 de diciembre (también Día Internacional de los Derechos Humanos) es hoy el Día de la Restauración de la Democracia.",
+      "Raúl Alfonsín presta juramento ante la Asamblea Legislativa y asume la presidencia. Ese día también habla desde el Cabildo a la gente reunida en la Plaza de Mayo. En su mensaje defiende la democracia y la dignidad humana.",
+      "El 13 de diciembre firma el Decreto 158, que ordena enjuiciar a los integrantes de las tres primeras juntas militares. El 15 de diciembre, por el Decreto 187, crea la CONADEP, encargada de investigar las desapariciones. El 10 de diciembre (también Día Internacional de los Derechos Humanos) es hoy el Día de la Restauración de la Democracia.",
     ],
     relacionados: ["raul-alfonsin"],
   },

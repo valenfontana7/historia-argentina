@@ -78,11 +78,11 @@ export const narrativaEfemerides: Record<string, NarrativaEfemeride> = {
     giro: "Lo que siguió fue una de las violencias de Estado más brutales del siglo XX en América Latina, y una herida que la democracia argentina sigue procesando.",
   },
   "10-de-diciembre": {
-    hook: "En 1983, Raúl Alfonsín asumió la presidencia y cerró la transición democrática.",
-    giro: "Fue el fin de la dictadura y el inicio de un juicio a las juntas militares sin precedentes en el mundo.",
+    hook: "En 1983, Raúl Alfonsín asumió la presidencia y se restableció el gobierno constitucional.",
+    giro: "En los días siguientes, impulsó el enjuiciamiento de las juntas militares y creó la CONADEP mediante dos decretos distintos.",
     cita: {
-      texto: "Con la democracia se come, se cura y se educa.",
-      atribucion: "Raúl Alfonsín, 10 de diciembre de 1983",
+      texto: "Con la democracia no sólo se vota, sino que también se come, se educa y se cura.",
+      atribucion: "Raúl Alfonsín, discurso ante la Asamblea Legislativa, 10 de diciembre de 1983",
     },
   },
   "17-de-octubre": {
