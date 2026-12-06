@@ -696,7 +696,7 @@ export const personajes: Personaje[] = [
       "Recuperó la democracia en 1983 y sentó a las juntas militares en el banquillo: el Juicio a las Juntas es un hito mundial de derechos humanos.",
     biografia: [
       "Abogado radical de Chascomús, durante la dictadura defendió presos políticos y presentó hábeas corpus cuando hacerlo era jugarse la vida. En 1983, con el país quebrado por el terrorismo de Estado y la derrota de Malvinas, ganó la presidencia recitando el preámbulo de la Constitución como una oración laica.",
-      "Su decisión más trascendente fue también la más riesgosa: crear la CONADEP, que documentó la desaparición de miles de personas en el informe «Nunca Más», y llevar a juicio civil a las juntas militares. En 1985, por primera vez en el mundo, tribunales civiles de un país condenaban a sus propios dictadores.",
+      "Su decisión más trascendente fue también la más riesgosa: crear la CONADEP, que documentó la desaparición de miles de personas en el informe «Nunca Más», y llevar a juicio civil a las juntas militares. En 1985, la Cámara Federal condenó a cinco excomandantes de la dictadura. El juicio se convirtió en una referencia internacional por juzgar los crímenes del terrorismo de Estado en un tribunal civil.",
       "Gobernó acosado por alzamientos militares y una economía en llamas que lo obligó a entregar el poder seis meses antes. Pero cuando murió, en 2009, el país entero (peronistas incluidos) lo despidió como lo que fue: el fundador de la democracia argentina moderna, ininterrumpida desde 1983.",
     ],
     hitos: [

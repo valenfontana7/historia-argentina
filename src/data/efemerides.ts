@@ -16,6 +16,17 @@ export type Efemeride = {
   categoria: string;
   historia: string[];
   relacionados: string[];
+  /** Hecho adicional del mismo día, sin alterar la entrada principal del calendario. */
+  hechoAdicional?: {
+    id: string;
+    anio: number;
+    titulo: string;
+    historia: string;
+    cronicaSlug: string;
+    cronicaTitulo: string;
+    fuenteUrl: string;
+    fuenteTitulo: string;
+  };
   /** Gancho de apertura (una línea de impacto). */
   hook?: string;
   /** Giro narrativo o consecuencia inesperada. */

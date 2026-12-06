@@ -2687,6 +2687,17 @@ export const efemeridesAmpliacion = [
       "Es el cierre militar de la gesta que San Martín abrió desde Mendoza: el dominio español en América del Sur llega a su fin.",
     ],
     relacionados: ["jose-de-san-martin"],
+    hechoAdicional: {
+      id: "sentencia-juicio-a-las-juntas",
+      anio: 1985,
+      titulo: "Se dicta sentencia en el Juicio a las Juntas",
+      historia:
+        "La Cámara Federal condena a cinco de los nueve excomandantes juzgados por crímenes del terrorismo de Estado. El fallo se convierte en una referencia internacional por la decisión de juzgar esos crímenes ante un tribunal civil.",
+      cronicaSlug: "la-transicion",
+      cronicaTitulo: "Leé La Transición",
+      fuenteUrl: "https://www.argentina.gob.ar/noticias/juicio-las-juntas-la-primera-condena-al-terrorismo-de-estado",
+      fuenteTitulo: "Consultá la fuente oficial",
+    },
   },
   {
     dia: "11-de-diciembre",

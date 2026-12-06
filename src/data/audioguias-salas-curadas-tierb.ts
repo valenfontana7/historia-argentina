@@ -668,7 +668,7 @@ const JUICIO_A_LAS_JUNTAS: AudioguiaExhibicion = {
     {
       estacion: 1,
       titulo: "Verdad y condena",
-      texto: "Videla, Massera, Agosti: los rostros del Proceso ante la ley. Durante meses, testigos narraron secuestros, torturas, centros clandestinos. Los tribunales escucharon.",
+      texto: "Videla, Massera, Agosti: los rostros del Proceso ante la ley. Durante meses, testigos narraron secuestros, torturas y lo que vivieron en los centros clandestinos. El 9 de diciembre de 1985, la Cámara Federal condenó a cinco de los nueve excomandantes juzgados.",
     },
     {
       estacion: 2,

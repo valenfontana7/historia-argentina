@@ -101,7 +101,7 @@ export const ESCENAS_COMPARADOR: Record<string, EscenaComparadorDef> = {
   ItuzaingoBatalla: { imagenId: "ituzaingo-batalla", pie: "20 de febrero de 1827: Argentina contra el Imperio del Brasil" },
   ItuzaingoBrandsen: { imagenId: "ituzaingo-brandsen", pie: "Brandsen cae en Ituzaingó: el precio de la guerra con Brasil" },
   JuicioJuntasBanquillo: { imagenId: "juicio-juntas", pie: "1985: los comandantes de la dictadura en el banquillo civil" },
-  JuicioJuntasSala: { imagenId: "juicio-juntas-sala", pie: "Por primera vez en América Latina, tribunales civiles juzgaron a sus dictadores" },
+  JuicioJuntasSala: { imagenId: "juicio-juntas-sala", pie: "La Cámara Federal juzgó a nueve excomandantes de la dictadura" },
   JuninBatalla: { imagenId: "junin-batalla", pie: "La batalla de Junín: la caballería decide sin un solo disparo de fusil" },
   JuninCaballeria: { imagenId: "guayaquil-sanmartin", pie: "San Martín al mando del Ejército del Perú en la campaña de 1824" },
   KirchnerCrisis: { imagenId: "crisis-2001-manifestacion", pie: "Después del corralito: reconstruir economía y memoria" },

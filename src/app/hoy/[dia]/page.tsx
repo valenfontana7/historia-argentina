@@ -66,6 +66,7 @@ export default async function EfemeridePage({ params, searchParams }: Props) {
   const fechaHoy = formatearFechaCalendario(mes, diaHoy);
   const esSugerida = sugerida === "1";
   const narrativa = narrativaDeEfemeride(dia);
+  const adicional = efemeride.hechoAdicional;
   const { efemeride: efemerideHoy, esExacta: hoyExacta } =
     resolverEfemerideParaFecha(mes, diaHoy);
   const hrefDiaActual = hoyExacta
@@ -181,6 +182,41 @@ export default async function EfemeridePage({ params, searchParams }: Props) {
           </div>
         )}
       </Reveal>
+
+      {adicional && (
+        <Reveal className="mt-14">
+          <section
+            id={adicional.id}
+            aria-labelledby={`${adicional.id}-titulo`}
+            className="scroll-mt-28 rounded-2xl border border-linea px-5 py-6 sm:px-8 sm:py-8"
+          >
+            <p className="kicker">También un {efemeride.fecha} · {adicional.anio}</p>
+            <h2
+              id={`${adicional.id}-titulo`}
+              className="titulo-display mt-3 text-2xl font-semibold sm:text-3xl"
+            >
+              {adicional.titulo}
+            </h2>
+            <div className="prosa mt-4">
+              <p>{adicional.historia}</p>
+            </div>
+            <div className="mt-5 flex flex-wrap gap-x-5 gap-y-3 text-sm">
+              <Link
+                href={`/cronicas/${adicional.cronicaSlug}`}
+                className="text-oro-claro underline underline-offset-4"
+              >
+                {adicional.cronicaTitulo}
+              </Link>
+              <a
+                href={adicional.fuenteUrl}
+                className="text-tinta-suave underline underline-offset-4 hover:text-oro-claro"
+              >
+                {adicional.fuenteTitulo}
+              </a>
+            </div>
+          </section>
+        </Reveal>
+      )}
 
       {nodo && <PosicionEnTimeline anio={efemeride.anio} />}
       {nodo && <SabiasQue origen={nodo} />}
